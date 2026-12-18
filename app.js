@@ -1,0 +1,164 @@
+
+'use strict';
+const $=id=>document.getElementById(id),main=$('main');
+const state={actor:null,token:null,expiresAt:0,busy:false,query:'',mode:'all',offset:0,archived:false};
+const fields=[
+ ['code','รหัสทุน',40,true],['name','ชื่อทุนการศึกษา',200,true],['address','ที่อยู่ทุน',600,false,'textarea'],
+ ['subdistrict','ตำบล / แขวง',100],['district','อำเภอ / เขต',100],['province','จังหวัด',100],
+ ['postalCode','รหัสไปรษณีย์',5],['phone','เบอร์โทรศัพท์',60,false,'tel'],['email','อีเมลทุน',254,false,'email'],['website','ลิงก์เว็บไซต์ทุน',1500,false,'url']
+];
+const canWrite=()=>state.actor?.role==='ADMIN';
+const isAdmin=()=>state.actor?.role==='ADMIN';
+function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=String(txt);if(cls)n.className=cls;return n;}
+function button(label,onClick,cls='secondary small'){const b=el('button',label,'btn '+cls);b.type='button';b.addEventListener('click',()=>task(onClick));return b;}
+function notice(msg,error=false){const n=$('notice');n.textContent=msg;n.classList.toggle('error',error);n.hidden=false;clearTimeout(notice.timer);notice.timer=setTimeout(()=>n.hidden=true,9000);}
+async function rpc(operation,payload={}){
+ const token=state.token;
+ const data=await UBUApi.call(operation,payload,token);
+ if(!token||token!==state.token||Date.now()>=state.expiresAt){const e=new Error('เซสชันหมดอายุ');e.code='SESSION';throw e;}
+ return data;
+}
+async function task(fn){
+ if(state.busy)return;state.busy=true;
+ const enabled=[...document.querySelectorAll('button:not(:disabled)')];enabled.forEach(b=>b.disabled=true);main.setAttribute('aria-busy','true');
+ try{await fn();}catch(e){
+   if(state.token&&['DENIED','SESSION'].includes(e.code)){showLogin('เซสชันไม่พร้อม หรือบัญชีไม่มีสิทธิ์ กรุณาเข้าสู่ระบบใหม่');}
+   notice(e.message||'เกิดข้อผิดพลาด',true);
+ }finally{enabled.forEach(b=>{if(b.isConnected)b.disabled=false});state.busy=false;main.removeAttribute('aria-busy');}
+}
+let expiryTimer=null;
+function showLogin(message='เข้าสู่ระบบด้วยบัญชีเจ้าหน้าที่จากระบบเดิม'){
+ document.body.classList.add('signed-out');document.body.classList.remove('menu-open','menu-collapsed');$('menuBackdrop').hidden=true;clearTimeout(expiryTimer);state.token=null;state.expiresAt=0;state.actor=null;$('profile').textContent='ยังไม่ได้เข้าสู่ระบบ';$('sidebar').hidden=true;$('logout').hidden=true;$('printArea').replaceChildren();
+ main.replaceChildren();
+ const shell=el('div',undefined,'login-shell'),intro=el('section',undefined,'login-intro'),p=el('section',undefined,'login-panel');
+ intro.append(el('div','UBU','login-brand'),el('h1','ระบบฐานข้อมูลทุนการศึกษา มหาวิทยาลัยอุบลราชธานี'),el('p','จัดการข้อมูลทุนการศึกษา เอกสารประกาศ และข้อมูลติดต่อหน่วยงาน','login-description'));
+ const head=el('header',undefined,'login-header'),logoBox=el('div',undefined,'login-logo-box'),logo=el('img'),fallback=el('span','UBU','login-logo-fallback');
+ logo.alt='ตรามหาวิทยาลัยอุบลราชธานี';logo.referrerPolicy='no-referrer';logo.addEventListener('error',()=>{logo.hidden=true;fallback.hidden=false;});logo.addEventListener('load',()=>{fallback.hidden=true;});logo.src='https://lh3.googleusercontent.com/d/1RZyiY78Czi9T7-gZjUfAJ6yCHCLRI7UK';logoBox.append(logo,fallback);
+ head.append(logoBox,el('h2','เข้าสู่ระบบ'),el('p','ระบบฐานข้อมูลทุนการศึกษา มหาวิทยาลัยอุบลราชธานี','login-system'),el('p',message,'sub'));p.append(head);
+ const form=el('form'),userLabel=el('div',undefined,'floating-field'),passLabel=el('div',undefined,'floating-field');
+ const user=el('input'),pass=el('input'),submitButton=el('button','เข้าสู่ระบบ','btn login-submit');
+ form.method='POST';user.name='username';user.type='text';user.autocomplete='username';user.maxLength=128;user.required=true;user.placeholder=' ';user.id='loginStudentId';
+ pass.id='loginPassword';pass.name='password';pass.type='password';pass.autocomplete='current-password';pass.maxLength=1024;pass.required=true;pass.placeholder=' ';
+ submitButton.type='submit';const userText=el('label','ชื่อผู้ใช้ (studentId)');userText.htmlFor=user.id;userLabel.append(user,userText);
+ const passWrap=el('div',undefined,'password-wrap'),toggle=el('button','แสดง','password-toggle');toggle.type='button';toggle.setAttribute('aria-label','แสดงรหัสผ่าน');toggle.setAttribute('aria-pressed','false');
+ toggle.addEventListener('click',()=>{const visible=pass.type==='password';pass.type=visible?'text':'password';toggle.textContent=visible?'ซ่อน':'แสดง';toggle.setAttribute('aria-label',visible?'ซ่อนรหัสผ่าน':'แสดงรหัสผ่าน');toggle.setAttribute('aria-pressed',String(visible));});
+ const passwordLabel=el('label','รหัสผ่าน');passwordLabel.htmlFor=pass.id;passWrap.append(pass,passwordLabel,toggle);passLabel.append(passWrap);form.append(userLabel,passLabel,submitButton);
+ submit(form,async()=>{const username=user.value.trim(),password=pass.value;pass.value='';pass.type='password';toggle.textContent='แสดง';toggle.setAttribute('aria-label','แสดงรหัสผ่าน');toggle.setAttribute('aria-pressed','false');submitButton.textContent='กำลังเข้าสู่ระบบ…';try{await acceptSession(await UBUApi.login(username,password));}finally{if(submitButton.isConnected)submitButton.textContent='เข้าสู่ระบบ';}});
+ p.append(form,el('p','สำหรับเจ้าหน้าที่สิทธิ์ admin เท่านั้น','login-note'));shell.append(intro,p);main.append(shell);
+
+}
+async function acceptSession(d){
+ document.body.classList.remove('signed-out');state.actor=d.actor;state.token=d.token;state.expiresAt=d.expiresAt;$('profile').textContent=d.actor.studentId+' · '+d.actor.role;$('logout').hidden=false;
+ document.querySelectorAll('[data-role]').forEach(b=>{b.hidden=!(b.dataset.role==='write'?canWrite():b.dataset.role==='admin'?isAdmin():false);});$('sidebar').hidden=false;syncMenu();
+ clearTimeout(expiryTimer);expiryTimer=setTimeout(()=>showLogin('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่'),Math.max(0,d.expiresAt-Date.now()));
+ await searchPage(false,true);
+}
+$('logout').addEventListener('click',()=>task(async()=>{try{await rpc('auth.logout');}finally{showLogin();}}));
+function template(id){main.replaceChildren($(id).content.cloneNode(true));}
+function setNav(nav){closeMobileMenu();document.querySelectorAll('[data-nav]').forEach(b=>{const selected=b.dataset.nav===nav;b.classList.toggle('selected',selected);if(selected)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});}
+function formObject(form){return Object.fromEntries(new FormData(form));}
+function submit(form,fn){form.addEventListener('submit',e=>{e.preventDefault();task(()=>fn(form));});}
+function panel(title,sub){main.replaceChildren(el('h1',title),el('p',sub,'sub'));const p=el('section',undefined,'panel');main.append(p);return p;}
+function table(headers,items,render){
+ const wrap=el('div',undefined,'tablewrap'),t=el('table'),head=el('thead'),hr=el('tr');headers.forEach(h=>hr.append(el('th',h)));head.append(hr);t.append(head);
+ const body=el('tbody');items.forEach(r=>{const tr=el('tr');render(r).forEach(c=>{const td=el('td');td.append(c instanceof Node?c:document.createTextNode(String(c??'—')));tr.append(td)});body.append(tr)});t.append(body);wrap.append(t);return wrap;
+}
+function paging(container,offset,total,size,go){
+ const p=el('div',undefined,'pagination'),prev=button('ก่อนหน้า',()=>go(Math.max(0,offset-size))),next=button('ถัดไป',()=>go(offset+size));
+ prev.disabled=offset===0;next.disabled=offset+size>=total;p.append(prev,el('span',total? (offset+1)+'–'+Math.min(offset+size,total)+' / '+total:'0 รายการ','muted'),next);container.append(p);
+}
+async function searchPage(archived=false,reset=false){
+ if(reset){state.query='';state.mode='all';state.offset=0;}state.archived=archived;
+ setNav(archived?'manage':'search');template('searchTemplate');
+ if(archived){main.querySelector('h1').textContent='จัดการทุนที่ยกเลิก';main.querySelector('.sub').textContent='ค้นหารายการที่ยกเลิกและกู้คืนข้อมูล';}
+ const f=$('searchForm');f.elements.query.value=state.query;f.elements.mode.value=state.mode;
+ $('addNew').hidden=!canWrite()||archived;$('addNew').addEventListener('click',()=>task(()=>formPage()));
+ submit(f,async x=>{state.query=x.elements.query.value;state.mode=x.elements.mode.value;state.offset=0;await loadSearch();});
+ await loadSearch();
+}
+async function loadSearch(){
+ const r=await rpc('scholarship.search',{query:state.query,mode:state.mode,offset:state.offset,archived:state.archived});const box=$('results');box.replaceChildren();$('resultCount').textContent=r.total.toLocaleString('th-TH')+' รายการ';
+ if(!r.items.length)box.append(el('div','ไม่พบข้อมูลทุนการศึกษา','empty-state'));
+ else box.append(table(['รหัสทุน','ชื่อทุนการศึกษา','ปรับปรุงล่าสุด','ดำเนินการ'],r.items,x=>[
+ x.code,x.name,new Date(x.updatedAt).toLocaleDateString('th-TH'),state.archived?button('กู้คืน',async()=>{if(confirm('กู้คืนทุน '+x.code+' หรือไม่?')){await rpc('scholarship.restore',{id:x.id,version:x.version});notice('กู้คืนแล้ว');await loadSearch();}}):button('ดูรายละเอียด',()=>detailPage(x.id))
+ ]));
+ paging(box,state.offset,r.total,25,async n=>{state.offset=n;await loadSearch()});
+}
+function formPage(record=null){
+ setNav('create');template('formTemplate');$('formTitle').textContent=record?'แก้ไขข้อมูลทุน':'เพิ่มข้อมูลทุนการศึกษา';
+ const form=$('scholarshipForm');
+ fields.forEach(([key,label,max,required,type])=>{
+  const wrap=el('label',label+(required?' *':''),'field'+(type==='textarea'||key==='website'?' full':''));
+  const n=el(type==='textarea'?'textarea':'input');n.name=key;n.maxLength=max;n.required=!!required;n.value=record?.[key]||'';if(type==='textarea')n.rows=3;else n.type=type||'text';if(key==='postalCode')n.inputMode='numeric';wrap.append(n);$('formFields').append(wrap);
+ });
+ $('cancelForm').addEventListener('click',()=>task(()=>record?detailPage(record.id):searchPage(false)));
+ submit(form,async f=>{
+  const p=formObject(f);if(record){p.id=record.id;p.version=record.version;}
+  const r=await rpc(record?'scholarship.update':'scholarship.create',p);notice('บันทึกข้อมูลเรียบร้อย');await detailPage(r.id);
+ });
+}
+function link(url,label){
+ // No javascript:, no assignment to HTML. URL must also have passed backend validation.
+ try{const u=new URL(url);if(u.protocol!=='https:')return el('span','ลิงก์ไม่ถูกต้อง');const a=el('a',label||url);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';return a;}catch(e){return el('span','ลิงก์ไม่ถูกต้อง');}
+}
+async function detailPage(id){
+ const data=await rpc('scholarship.get',{id});const r=data.record;setNav('search');template('detailTemplate');
+ $('detailTitle').textContent=r.name;$('detailCode').textContent='รหัสทุน '+r.code+' · แก้ไขล่าสุด '+new Date(r.updatedAt).toLocaleString('th-TH');
+ $('backSearch').addEventListener('click',()=>task(()=>searchPage(false)));
+ fields.slice(2).forEach(([key,name])=>{const item=el('div',undefined,'detail-item');item.append(el('small',name),key==='website'&&r[key]?link(r[key]):el('span',r[key]||'—'));$('recordFields').append(item);});
+ if(canWrite()){
+  const size=el('select');size.setAttribute('aria-label','ขนาดซอง');size.style.width='auto';[['DL','DL 220 × 110 มม.'],['C5','C5 229 × 162 มม.'],['C4','C4 324 × 229 มม.'],['A4','A4 210 × 297 มม.']].forEach(([value,label])=>{const o=el('option',label);o.value=value;size.append(o)});
+  $('recordActions').append(size,button('พิมพ์จ่าหน้าซอง',async()=>printEnvelope(await rpc('print.envelope',{id}),size.value),'small'),button('แก้ไข',()=>formPage(r)));
+  if(isAdmin())$('recordActions').append(button('ยกเลิกทุน',async()=>{if(confirm('ยืนยันยกเลิกทุน '+r.code+'? สามารถกู้คืนได้')){await rpc('scholarship.archive',{id,version:r.version});notice('ยกเลิกรายการแล้ว');await searchPage(false,true);}},'danger small'));
+ }
+ $('notesPanel').hidden=!canWrite();$('attachmentsPanel').hidden=!canWrite();
+ if(!canWrite())return;
+ $('notesForm').elements.notes.value=data.details.notes;
+ submit($('notesForm'),async f=>{await rpc('detail.save',{id,version:data.details.version,notes:f.elements.notes.value});notice('บันทึกรายละเอียดแล้ว');await detailPage(id);});
+ const a=data.attachments;$('attachmentCount').textContent=a.length+' / 10';
+ if(!a.length)$('documents').append(el('div','ยังไม่มีเอกสารแนบ','empty-state'));
+ a.forEach(x=>{
+   const row=el('div',undefined,'doc-row'),left=el('div'),actions=el('div',undefined,'actions');
+   left.append(el('h3',x.title),el('small',x.kind==='LINK'?'ลิงก์ภายนอก':'ไฟล์ PDF','muted'));
+   if(x.kind==='LINK')actions.append(link(x.url,'เปิดลิงก์ ↗'));
+   else actions.append(button('ดาวน์โหลด',async()=>{const d=await rpc('attachment.download',{id,attachmentId:x.id});const raw=atob(d.base64),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),u=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const l=el('a');l.href=u;l.download=d.filename;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);}));
+   actions.append(button('นำออก',async()=>{if(confirm('นำเอกสารนี้ออกจากรายการ?')){await rpc('attachment.remove',{id,attachmentId:x.id});notice('นำออกแล้ว');await detailPage(id);}},'danger small'));
+   row.append(left,actions);$('documents').append(row);
+ });
+ const f=$('attachmentForm');f.hidden=a.length>=10;
+ function toggle(){const pdf=f.elements.kind.value==='PDF';$('fileField').hidden=!pdf;$('linkField').hidden=pdf;f.elements.url.required=!pdf;f.elements.file.required=pdf;}f.elements.kind.addEventListener('change',toggle);toggle();
+ submit(f,async form=>{
+  const p={id,title:form.elements.title.value,kind:form.elements.kind.value};
+  if(p.kind==='PDF'){
+   const file=form.elements.file.files[0];if(!file||file.size>3*1024*1024)throw new Error('เลือกไฟล์ PDF ไม่เกิน 3 MB');
+   p.base64=await new Promise((res,rej)=>{const reader=new FileReader();reader.onload=()=>res(String(reader.result).split(',')[1]);reader.onerror=()=>rej(new Error('ไม่สามารถอ่านไฟล์'));reader.readAsDataURL(file);});
+  }else p.url=form.elements.url.value;
+  await rpc('attachment.add',p);notice('เพิ่มเอกสารแล้ว');await detailPage(id);
+ });
+}
+function printEnvelope(s,size){
+ const sizes={DL:[220,110],C5:[229,162],C4:[324,229],A4:[210,297]},[w,h]=sizes[size]||sizes.DL,style=el('style','@page { size:'+w+'mm '+h+'mm; margin:0; } @media print{ .envelope{width:'+w+'mm;height:'+h+'mm;min-height:0;} }');
+ const env=el('div',undefined,'envelope'),sender=el('div',s.sender,'sender'),recipient=el('div',[s.name,s.address,[s.subdistrict,s.district].filter(Boolean).join(' '),[s.province,s.postalCode].filter(Boolean).join(' ')].filter(Boolean).join('\n'),'recipient');
+ env.append(sender,recipient);$('printArea').replaceChildren(style,env);
+ const clear=()=>{$('printArea').replaceChildren();};window.addEventListener('afterprint',clear,{once:true});
+ window.print(); // Browser confirmation and printer settings remain under user control.
+}
+async function auditPage(offset=0){
+ setNav('audit');const d=await rpc('audit.list',{offset});const p=panel('ประวัติการใช้งาน','บันทึกการเข้าสู่ระบบและการดำเนินการของเจ้าหน้าที่');
+ p.append(table(['เวลา','ผู้ใช้งาน','Operation','รายการอ้างอิง','ผลลัพธ์','รหัสคำขอ'],d.items,x=>[new Date(x.time).toLocaleString('th-TH'),x.actor,x.operation,x.target,x.outcome,x.requestId]));paging(p,offset,d.total,50,auditPage);
+}
+const mobileMenu=window.matchMedia('(max-width:760px)');
+function syncMenu(){
+ const mobile=mobileMenu.matches,open=mobile?document.body.classList.contains('menu-open'):!document.body.classList.contains('menu-collapsed');
+ $('toggleSidebar').setAttribute('aria-expanded',String(open));
+ $('menuBackdrop').hidden=!(mobile&&open&&!document.body.classList.contains('signed-out'));
+}
+function closeMobileMenu(){document.body.classList.remove('menu-open');syncMenu();}
+$('toggleSidebar').addEventListener('click',()=>{document.body.classList.toggle(mobileMenu.matches?'menu-open':'menu-collapsed');syncMenu();});
+$('menuBackdrop').addEventListener('click',closeMobileMenu);
+mobileMenu.addEventListener('change',closeMobileMenu);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('menu-open')){closeMobileMenu();$('toggleSidebar').focus();}});
+document.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>task(async()=>{
+ switch(b.dataset.nav){case 'search':return searchPage(false,true);case 'create':return formPage();case 'manage':return searchPage(true,true);case 'audit':return auditPage();}
+})));
+showLogin();
