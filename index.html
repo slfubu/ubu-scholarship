@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://lh3.googleusercontent.com; form-action https://script.google.com https://*.googleusercontent.com; frame-src https://script.google.com https://*.googleusercontent.com; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>UBU | ระบบฐานข้อมูลทุนการศึกษา</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&amp;display=swap">
+  <link rel="stylesheet" href="style.css?v=20261219-v22">
+  <script defer src="config.js"></script>
+  <script defer src="api.js?v=20261219-v22"></script>
+  <script defer src="app.js?v=20261219-v22"></script>
+</head>
+<body class="signed-out">
+  <div class="layout">
+    <aside id="sidebar" hidden>
+      <div class="sidebar-brand"><span class="sidebar-logo-box"><img id="sidebarLogo" alt="ตรามหาวิทยาลัยอุบลราชธานี" referrerpolicy="no-referrer" src="https://lh3.googleusercontent.com/d/1RZyiY78Czi9T7-gZjUfAJ6yCHCLRI7UK"><span id="sidebarLogoFallback" class="brandmark" hidden>UBU</span></span><span class="sidebar-brand-text">งานทุนการศึกษา</span></div>
+      <div class="nav-label">เมนูเจ้าหน้าที่</div>
+      <nav aria-label="เมนูหลัก">
+        <button data-nav="search" class="selected" aria-current="page" aria-label="ค้นหาข้อมูลทุน" title="ค้นหาข้อมูลทุน"><span class="nav-mark" aria-hidden="true">⌕</span><span class="nav-text">ค้นหาข้อมูลทุน</span></button>
+        <button data-nav="create" data-role="write" aria-label="เพิ่มข้อมูลทุน" title="เพิ่มข้อมูลทุน"><span class="nav-mark" aria-hidden="true">+</span><span class="nav-text">เพิ่มข้อมูลทุน</span></button>
+        <button data-nav="manage" data-role="admin" aria-label="จัดการข้อมูล / กู้คืน" title="จัดการข้อมูล / กู้คืน"><span class="nav-mark" aria-hidden="true">↶</span><span class="nav-text">จัดการข้อมูล / กู้คืน</span></button>
+        <button data-nav="audit" data-role="admin" aria-label="ประวัติการใช้งาน" title="ประวัติการใช้งาน"><span class="nav-mark" aria-hidden="true">≡</span><span class="nav-text">ประวัติการใช้งาน</span></button>
+      </nav>
+      <div class="sidebar-foot">มหาวิทยาลัยอุบลราชธานี</div>
+    </aside>
+    <button id="menuBackdrop" type="button" aria-label="ปิดเมนู" hidden></button>
+    <div class="workspace">
+      <header class="topbar">
+        <div class="brand"><button id="toggleSidebar" class="menu-toggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="ย่อหรือขยายเมนู"><span aria-hidden="true">☰</span></button><div class="system-heading"><strong>ระบบฐานข้อมูลทุนการศึกษา</strong><small>มหาวิทยาลัยอุบลราชธานี</small></div></div>
+        <div class="account-actions"><div id="profile" class="profile">ยังไม่ได้เข้าสู่ระบบ</div><button id="logout" type="button" class="btn danger small" hidden>ออกจากระบบ</button></div>
+      </header>
+      <main id="main" tabindex="-1"><div class="panel">กำลังเชื่อมต่อระบบ...</div></main>
+    </div>
+  </div>
+  <div id="loadingOverlay" class="loading-overlay" role="status" aria-live="polite" hidden>
+    <div class="loader-box"><div id="loadingMessage">ระบบกำลังประมวลผล กรุณารอสักครู่</div><div class="loader-track"><div class="loader-bar"></div></div></div>
+  </div>
+  <dialog id="popup" aria-labelledby="popupTitle" aria-describedby="popupMessage">
+    <div id="popupSymbol" class="popup-symbol" aria-hidden="true">✓</div>
+    <h2 id="popupTitle"></h2><p id="popupMessage"></p>
+    <div class="popup-actions"><button id="popupCancel" class="btn secondary" type="button" hidden>ยกเลิก</button><button id="popupOk" class="btn" type="button">ตกลง</button></div>
+  </dialog>
+  <div id="printArea"></div>
+  <template id="searchTemplate">
+  <div class="page-heading"><h1>ค้นหาข้อมูลทุนการศึกษา</h1><p class="sub">ค้นหาจากรหัสทุนหรือชื่อทุน แล้วเลือกดูรายละเอียดหน่วยงาน</p></div>
+  <section class="panel search-panel">
+    <form id="searchForm" class="toolbar">
+      <select name="mode" aria-label="เงื่อนไขการค้นหา"><option value="all">รหัส / ชื่อทุน</option><option value="code">รหัสทุน</option><option value="name">ชื่อทุน</option></select>
+      <input name="query" maxlength="200" placeholder="ระบุรหัสทุน หรือชื่อทุนการศึกษา" aria-label="คำค้นหา">
+      <button class="btn" type="submit">ค้นหา</button>
+    </form>
+  </section>
+  <section class="panel"><div class="sectionhead"><div><h2>รายการทุนการศึกษา</h2><span id="resultCount" class="muted" aria-live="polite"></span></div><button class="btn" id="addNew">+ เพิ่มข้อมูลทุน</button></div><div id="results"></div></section>
+</template>
+<template id="formTemplate">
+  <h1 id="formTitle"></h1><p class="sub">บันทึกข้อมูลหน่วยงานผู้ให้ทุนการศึกษา</p>
+  <section class="panel"><form id="scholarshipForm">
+    <div class="formgrid" id="formFields"></div>
+    <div class="form-actions actions"><button class="btn" type="submit">บันทึกข้อมูล</button><button class="btn secondary" id="cancelForm" type="button">ยกเลิก</button></div>
+  </form></section>
+</template>
+<template id="detailTemplate">
+  <div class="actions" style="margin-bottom:16px"><button class="btn secondary small" id="backSearch">กลับไปค้นหา</button></div>
+  <h1 id="detailTitle"></h1><p id="detailCode" class="sub"></p>
+  <section class="panel"><div class="sectionhead"><h2>ข้อมูลหน่วยงานทุน</h2><div class="actions" id="recordActions"></div></div><div id="recordFields" class="detail-grid"></div></section>
+  <section class="panel" id="notesPanel"><h2>รายละเอียดสำหรับเจ้าหน้าที่</h2><form id="notesForm"><label class="field">บันทึกภายใน<textarea name="notes" rows="7" maxlength="3500" placeholder="เงื่อนไขทุน คุณสมบัติ ระยะเวลา และหมายเหตุ"></textarea></label><div class="form-actions actions"><button class="btn" type="submit">บันทึกรายละเอียด</button></div></form></section>
+  <section class="panel" id="attachmentsPanel"><div class="sectionhead"><h2>ประกาศและเอกสารแนบ</h2><span id="attachmentCount" class="count"></span></div><div id="documents"></div>
+    <form id="attachmentForm" style="margin-top:20px"><div class="formgrid">
+      <label class="field">ชื่อประกาศ / เอกสาร<input name="title" required maxlength="180"></label>
+      <label class="field">รูปแบบ<select name="kind"><option value="LINK">ลิงก์เว็บไซต์</option><option value="PDF">ไฟล์ PDF</option></select></label>
+      <label class="field full" id="linkField">ลิงก์ HTTPS<input name="url" type="url" maxlength="1500"></label>
+      <label class="field full" id="fileField" hidden>ไฟล์ PDF (สูงสุด 3 MB)<input name="file" type="file" accept="application/pdf,.pdf"></label></div>
+      <button class="btn" type="submit" style="margin-top:14px">+ เพิ่มเอกสาร</button>
+      <p class="muted" style="margin-top:8px">ตรวจสอบแหล่งที่มาของลิงก์และไฟล์ก่อนเปิด</p>
+    </form>
+  </section>
+</template>
+
+
+</body>
+</html>
